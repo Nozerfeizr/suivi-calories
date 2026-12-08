@@ -829,8 +829,15 @@
     U.openSheet({
       title: food.name,
       build: function (sh) {
-        var qty = editing ? ctx.entry.q : (food.portions && food.portions.length ? food.portions[0].g : 100);
-        var portionLabel = editing ? ctx.entry.p : (food.portions && food.portions.length ? food.portions[0].label : null);
+        /* Portion par défaut : la portion indiquée sur l'emballage si elle est
+           raisonnable, jamais le conditionnement entier. */
+        var defPortion = null;
+        (food.portions || []).forEach(function (p) {
+          if (defPortion) return;
+          if (p.g > 0 && p.g <= 250) defPortion = p;
+        });
+        var qty = editing ? ctx.entry.q : (defPortion ? defPortion.g : 100);
+        var portionLabel = editing ? ctx.entry.p : (defPortion ? defPortion.label : null);
         var mealId = ctx.mealId;
 
         /* ---- En-tête : marque, repères qualité ---- */
