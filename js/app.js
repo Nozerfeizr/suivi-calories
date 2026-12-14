@@ -662,8 +662,10 @@
         var tab = 'recent';
         var query = '';
         var offResults = null, offState = 'idle';
+        var brandKey = null;   /* marque choisie, ex. « xx:danone » */
+        var brandList = [];    /* marques présentes dans les résultats */
 
-        var search = el('input', { class: 'input', type: 'search', placeholder: 'Rechercher un aliment…',
+        var search = el('input', { class: 'input', type: 'search', placeholder: 'Aliment ou marque…',
           autocomplete: 'off', autocorrect: 'off' });
         var scanBtn = el('button', { class: 'btn', 'aria-label': 'Scanner',
           onclick: function () { sh.close(); openScanner(date, mealId); } }, ['⌁']);
@@ -699,16 +701,48 @@
         });
 
         function runOffSearch() {
-          if (query.length < 2) { offResults = null; offState = 'idle'; draw(); return; }
+          if (query.length < 2 && !brandKey) {
+            offResults = null; offState = 'idle'; brandList = []; draw(); return;
+          }
           offState = 'loading'; draw();
-          var q = query;
-          global.OFF.searchProducts(q, 25).then(function (list) {
-            if (q !== query) return;
-            offResults = list; offState = 'ok'; draw();
+          var q = query, b = brandKey;
+          global.OFF.searchProducts(q, 25, b).then(function (res) {
+            if (q !== query || b !== brandKey) return;
+            offResults = res.items;
+            /* La liste des marques vient de la recherche sans filtre : une fois
+               une marque choisie, les facettes ne renvoient plus qu'elle. */
+            if (!b || !brandList.length) brandList = res.brands;
+            offState = 'ok'; draw();
           }).catch(function (e) {
-            if (q !== query) return;
+            if (q !== query || b !== brandKey) return;
             offResults = null; offState = e.code === 'offline' ? 'offline' : 'error'; draw();
           });
+        }
+
+        /** Bandeau de marques, pour restreindre la recherche à l'une d'elles. */
+        function brandChips() {
+          var shown = brandList.slice(0, 12);  /* déjà classées par fréquence */
+          if (brandKey && !shown.some(function (b) { return b.key === brandKey; })) {
+            shown.unshift({ key: brandKey, label: brandKey.replace(/^[a-z]{2}:/, ''), count: 0 });
+          }
+          if (!shown.length) return null;
+          var wrap = el('div', { class: 'chips row', style: 'margin:2px 0 12px' });
+          if (brandKey) {
+            wrap.appendChild(el('button', { class: 'chip', 'aria-pressed': 'false',
+              onclick: function () { brandKey = null; runOffSearch(); } }, ['✕ Toutes']));
+          }
+          shown.forEach(function (b) {
+            wrap.appendChild(el('button', { class: 'chip',
+              'aria-pressed': b.key === brandKey ? 'true' : 'false',
+              onclick: function () {
+                brandKey = (b.key === brandKey) ? null : b.key;
+                runOffSearch();
+              } }, [b.label]));
+          });
+          return el('div', {}, [
+            el('div', { class: 'empty-hint', style: 'text-align:left;margin:0 0 4px', text: 'Marque' }),
+            wrap
+          ]);
         }
 
         /* Les résultats de recherche sont allégés : on récupère la fiche
@@ -727,6 +761,8 @@
         function foodRow(f, extraSub) {
           var kc = (f.per100 && f.per100['energy-kcal']) || 0;
           var unit = f.unit === 'ml' ? '100 ml' : '100 g';
+          /* Une fiche sans tableau nutritionnel n'est pas un aliment à 0 kcal. */
+          var kcText = f.hasNutrition === false ? '?\n' + unit : Math.round(kc) + ' kcal\n' + unit;
           var subBits = [];
           if (f.brand) subBits.push(f.brand);
           if (extraSub) subBits.push(extraSub);
@@ -743,7 +779,7 @@
                                             style: 'margin-left:6px' }) : null
               ])
             ]),
-            el('div', { class: 'kc', text: Math.round(kc) + ' kcal\n' + unit, style: 'white-space:pre-line' }),
+            el('div', { class: 'kc', text: kcText, style: 'white-space:pre-line' }),
             el('button', { class: 'fav' + (S.isFavorite(f.key) ? ' on' : ''), text: S.isFavorite(f.key) ? '★' : '☆',
               'aria-label': 'Favori',
               onclick: function (ev) {
@@ -755,24 +791,31 @@
           return row;
         }
 
+        /** Recherche locale, sur le nom comme sur la marque. */
+        function matches(f, q) {
+          if (!q) return true;
+          return FB.fold((f.name || '') + ' ' + (f.brand || '')).indexOf(FB.fold(q)) >= 0;
+        }
+
         function draw() {
           U.clear(results);
           var list = [], note = null;
 
           if (tab === 'recent') {
-            list = S.state.recents.map(S.getFood).filter(Boolean);
-            if (query) list = list.filter(function (f) { return FB.fold(f.name).indexOf(FB.fold(query)) >= 0; });
+            list = S.state.recents.map(S.getFood).filter(Boolean)
+                    .filter(function (f) { return matches(f, query); });
             if (!list.length) note = 'Les aliments que tu ajoutes apparaîtront ici.';
           } else if (tab === 'fav') {
-            list = S.state.favorites.map(S.getFood).filter(Boolean);
+            list = S.state.favorites.map(S.getFood).filter(Boolean)
+                    .filter(function (f) { return matches(f, query); });
             if (!list.length) note = 'Touche ☆ sur un aliment pour le mettre en favori.';
           } else if (tab === 'base') {
             list = query ? FB.search(query, 60) : FB.LIST.slice(0, 60);
             if (!list.length) note = 'Aucun aliment de la base ne correspond. Essaie l’onglet « Produits ».';
           } else if (tab === 'mine') {
             list = Object.keys(S.state.foods).filter(function (k) { return k.indexOf('custom:') === 0; })
-                         .map(function (k) { return S.state.foods[k]; });
-            if (query) list = list.filter(function (f) { return FB.fold(f.name).indexOf(FB.fold(query)) >= 0; });
+                         .map(function (k) { return S.state.foods[k]; })
+                         .filter(function (f) { return matches(f, query); });
             if (!list.length) note = 'Crée un aliment avec ses valeurs si tu ne le trouves nulle part.';
           } else if (tab === 'meals') {
             if (!S.state.savedMeals.length) note = 'Aucun repas type enregistré.';
@@ -791,11 +834,19 @@
               ]));
             });
           } else if (tab === 'off') {
+            var chips = brandChips();
+            if (chips) results.appendChild(chips);
             if (offState === 'loading') note = 'Recherche en cours…';
             else if (offState === 'offline') note = 'Hors connexion : seuls la base intégrée et tes aliments sont disponibles.';
             else if (offState === 'error') note = 'La recherche de produits est momentanément indisponible. Réessaie dans un instant.';
-            else if (offState === 'idle') note = 'Tape au moins deux lettres pour chercher parmi les produits d’OpenFoodFacts.';
-            else { list = offResults || []; if (!list.length) note = 'Aucun produit trouvé pour « ' + query + ' ».'; }
+            else if (offState === 'idle') note = 'Tape au moins deux lettres : un aliment, une marque, ou les deux (« skyr danone »).';
+            else {
+              list = offResults || [];
+              if (!list.length) {
+                note = 'Aucun produit trouvé pour « ' + [query, brandKey && brandKey.replace(/^[a-z]{2}:/, '')]
+                  .filter(Boolean).join(' · ') + ' ».';
+              }
+            }
           }
 
           if (tab !== 'meals') list.forEach(function (f) { results.appendChild(foodRow(f)); });
@@ -847,9 +898,33 @@
                                          text: 'Nutri-Score ' + food.nutriscore.toUpperCase() }) : null,
           food.nova ? el('span', { class: 'badge nova', style: 'margin-left:6px', text: 'NOVA ' + food.nova }) : null,
           food.microsEstimated ? el('span', { class: 'badge est', style: 'margin-left:6px',
-                                              text: 'micros estimés' }) : null
+                                              text: 'micros estimés' }) : null,
+          food.preparedValues ? el('span', { class: 'badge est', style: 'margin-left:6px',
+                                             text: 'produit préparé' }) : null,
+          food.energyComputed ? el('span', { class: 'badge est', style: 'margin-left:6px',
+                                             text: 'énergie calculée' }) : null
         ]);
         sh.body.appendChild(headBits);
+
+        if (food.hasNutrition === false) {
+          /* Sans tableau nutritionnel, ajouter le produit tel quel compterait
+             zéro calorie sans le dire : mieux vaut proposer la saisie. */
+          sh.body.appendChild(el('div', { class: 'callout', style: 'margin:10px 0 0' }, [
+            el('span', { class: 'ic', text: '⚠︎' }),
+            el('div', {}, [
+              el('div', { text: 'OpenFoodFacts ne connaît pas les valeurs nutritionnelles de ce produit. Ajouté tel quel, il compterait 0 kcal.' }),
+              el('button', { class: 'btn primary grow', style: 'width:100%;margin-top:10px',
+                onclick: function () {
+                  sh.close();
+                  openCustomFood(ctx && ctx.date, ctx && ctx.mealId, ctx && ctx.picker,
+                                 food.barcode, food);
+                } }, ['Saisir les valeurs de l’étiquette'])
+            ])
+          ]));
+        } else if (food.preparedValues) {
+          sh.body.appendChild(el('div', { class: 'empty-hint', style: 'text-align:left;margin:6px 0 0',
+            text: 'Valeurs déclarées pour le produit préparé (une fois cuit ou reconstitué).' }));
+        }
 
         /* ---- Portions proposées ---- */
         var portions = (food.portions || []).slice();
@@ -1086,9 +1161,9 @@
   /*  ALIMENT PERSONNALISÉ                                                */
   /* ==================================================================== */
 
-  function openCustomFood(date, mealId, picker, barcode) {
+  function openCustomFood(date, mealId, picker, barcode, prefill) {
     U.openSheet({
-      title: 'Créer un aliment',
+      title: prefill && prefill.name ? 'Compléter ce produit' : 'Créer un aliment',
       build: function (sh) {
         var fields = {};
         function f(key, label, unit, step) {
@@ -1128,6 +1203,26 @@
         });
         sh.body.appendChild(el('div', { class: 'field' }, [el('label', { text: 'Unité' }), seg]));
 
+        /* Ce qu'OpenFoodFacts connaissait déjà est repris, pour n'avoir à
+           recopier que ce qui manque. */
+        if (prefill) {
+          nameI.value = prefill.name || '';
+          brandI.value = prefill.brand || '';
+          var pre = prefill.per100 || {};
+          Object.keys(fields).forEach(function (k) {
+            var v = pre[k];
+            if (k === 'energy-kcal' && prefill.hasNutrition === false) return;
+            if (v != null && isFinite(v)) fields[k].value = String(Math.round(v * 100) / 100);
+          });
+          if (prefill.servingG > 0) servI.value = String(Math.round(prefill.servingG));
+          if (prefill.unit === 'ml') {
+            isDrink = true;
+            Array.prototype.forEach.call(seg.children, function (x, j) {
+              x.setAttribute('aria-pressed', j === 1 ? 'true' : 'false');
+            });
+          }
+        }
+
         sh.body.appendChild(el('button', { class: 'btn primary grow', style: 'width:100%',
           onclick: function () {
             var name = nameI.value.trim();
@@ -1150,6 +1245,7 @@
               unit: isDrink ? 'ml' : 'g',
               per100: per,
               portions: isFinite(serv) && serv > 0 ? [{ label: '1 portion (' + serv + ' g)', g: serv }] : [],
+              hasNutrition: true,
               custom: true
             };
             S.putFood(food);

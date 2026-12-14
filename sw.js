@@ -2,7 +2,7 @@
    Seuls les fichiers de l'application sont mis en cache ; les appels à
    OpenFoodFacts passent directement par le réseau, leurs résultats étant
    déjà conservés côté application.                                         */
-const CACHE = 'kcal-v1';
+const CACHE = 'kcal-v2';
 const SHELL = [
   './',
   'index.html',

@@ -23,8 +23,10 @@ vont à OpenFoodFacts pour identifier un produit.
 - Quatre repas par jour, navigation libre entre les dates
 - Scan de codes-barres par la caméra (EAN-13, EAN-8, UPC), saisie manuelle et lecture
   depuis une photo en secours
-- Recherche parmi les produits OpenFoodFacts, base d'aliments intégrée (149 aliments
-  courants, disponible hors connexion), aliments personnalisés, favoris et récents
+- Recherche parmi les produits OpenFoodFacts, par nom ou par marque (un bandeau
+  propose les marques présentes dans les résultats, les produits vendus en France
+  en premier), base d'aliments intégrée (149 aliments courants, disponible hors
+  connexion), aliments personnalisés, favoris et récents
 - Copie d'un repas vers un autre jour ou un autre repas, duplication d'une journée,
   repas types réutilisables
 

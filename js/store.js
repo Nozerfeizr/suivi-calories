@@ -34,7 +34,7 @@
   /* ---------------------------------------------------------- État par défaut */
   function defaultState() {
     return {
-      version: 1,
+      version: 2,
       profile: {
         sex: 'male', age: 25, heightCm: 175, weightKg: 70,
         bodyFatPct: null, formula: 'mifflin', activity: 'moderate',
@@ -74,7 +74,23 @@
       console.warn('État illisible, réinitialisation', e);
       state = defaultState();
     }
+    migrate();
     return state;
+  }
+
+  /* Corrections appliquées aux données déjà enregistrées. */
+  function migrate() {
+    if (state.version >= 2) return;
+    /* v2 : l'unité des produits scannés était déduite d'un test trop large sur
+       les catégories ; presque tous les aliments végétaux étaient comptés en
+       millilitres. On la redéduit de la quantité inscrite sur l'emballage.  */
+    Object.keys(state.foods || {}).forEach(function (k) {
+      var f = state.foods[k];
+      if (!f || f.source !== 'off' || f.custom) return;
+      f.unit = /[\d\s](ml|cl|l)\b/.test(String(f.quantity || '').toLowerCase()) ? 'ml' : 'g';
+    });
+    state.version = 2;
+    saveNow();
   }
 
   function saveNow() {
